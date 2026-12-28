@@ -262,7 +262,10 @@ function validate(t,p){
  if(/必ず痩せ|絶対|100%|治る|即効|保证瘦/.test(t))issues.push('功效风险')
  return Array.from(t).length+' / 3500　'+(issues.join('、')||(b.every(m=>m[1].trim()==='无')?'无口播':'日语口播 '+b.filter(m=>m[1].trim()!=='无').length+' 镜')+' · 格式通过，内容待复核')
 }
-async function regenerate(v,p){return replicate(v,p)}
+async function regenerate(v,p){
+ if(draftDirty)return msg('请先保存编辑，再生成新构想')
+ return replicate(v,p)
+}
 const parts=()=>[...document.querySelectorAll('.part')].map(x=>x.value)
 async function saveDoc(id){let d=st.docs.find(x=>x.id==id);const snapshot=parts(),editor=$('.bench');const saved=await req('save',{doc:id,v:d.v,p:d.p,parts:snapshot});await refresh(true);if(page!==3||editor!==$('.bench')||JSON.stringify(snapshot)!==JSON.stringify(parts()))return msg('已保存提交时的版本，后续编辑仍保留');const index=segment;draftDirty=false;targetTask=null;pickDoc=saved.doc;render();if(index)showSegment(index);msg('已保存新版本')}
 

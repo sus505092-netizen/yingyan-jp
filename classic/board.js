@@ -71,9 +71,9 @@ function showSegment(i){
  paintOutput()
 }
 function edit(id){
- symRaw=false
+ jsonMode=false
  const d=st.docs.find(x=>x.id===id),lines=JSON.parse(d.doc)
- $('#creation').innerHTML='<div class=seg>'+lines.map((t,i)=>btn(String.fromCharCode(65+i)+'段 · '+([...t.matchAll(/^.+–([\d.]+)秒$/gm)].at(-1)?.[1]||'?')+'秒','showSegment('+i+')')).join('')+'</div>'+lines.map(t=>'<div class=pane><textarea class=part oninput="draftDirty=true;this.nextSibling.textContent=validate(this.value,'+d.p+')">'+E(t)+'</textarea><small>'+validate(t,d.p)+'</small><textarea class=symPreview aria-label="Symphony JSON" readonly hidden spellcheck=false></textarea><small hidden></small></div>').join('')+'<div class=command>'+btn('保存新版本','saveDoc('+id+')')+btn('重新生成',"regenerate('"+d.v+"',"+d.p+")")+'<button id=symView onclick="symView()">编辑原稿</button><button id=symCopy onclick="symCopy()">复制 JSON</button>'+'</div>'
+ $('#creation').innerHTML='<div class=seg>'+lines.map((t,i)=>btn(String.fromCharCode(65+i)+'段 · '+([...t.matchAll(/^.+–([\d.]+)秒$/gm)].at(-1)?.[1]||'?')+'秒','showSegment('+i+')')).join('')+'</div>'+lines.map(t=>'<div class=pane><textarea class=part oninput="draftDirty=true;this.nextSibling.textContent=validate(this.value,'+d.p+')">'+E(t)+'</textarea><small>'+validate(t,d.p)+'</small><textarea class=symPreview aria-label="Symphony JSON" readonly hidden spellcheck=false></textarea><small hidden></small></div>').join('')+'<div class=command>'+btn('保存新版本','saveDoc('+id+')')+btn('换个构想',"regenerate('"+d.v+"',"+d.p+")")+'<button id=symView onclick="symView()">提交预览</button><button id=symCopy onclick="symCopy()">复制分镜</button>'+'</div>'
 }
 let recordsSeq=0,recordsDoc=0
 const joinSegments=new Set()
@@ -158,7 +158,7 @@ function settingsGrid(r,editable){
  return warn+'<div class=paramGrid>'+field('生成模型',drop('model',list))+time+field(liveParams||syncing?'所需积分':'上次报价','<strong>'+E(syncing?'核对中':studioPrefs.cost||'未提供')+'</strong>')+
  choice('分辨率','resolution')+choice('视频比例','ratio')+choice('生成音频','audio')+
  field('预计生成时间',E(syncing?'核对中':studioPrefs.eta||'未提供'))+field('当前模型状态',syncing?'正在同步…':liveParams?'网页已选中':syncError?'同步失败 · 未提交':'缓存 · 待核验')+'<div style="flex-direction:column">'+refresh+'</div></div>'+
- '<p class=psInfo>参数读取于 '+E(at)+' · '+(v.seconds!==15?'按原片时长校验档位，超长部分回传后裁切。':'参考片时长独立校验。')+' 以提交前网页报价为准。</p>'
+ '<p class=psInfo>参数读取于 '+E(at)+' · '+(parts()[segment]?.includes('【导演构想】')?'按目标 '+v.seconds+' 秒编排，参考片独立计时。':'参考片时长独立校验。')+' 以提交前网页报价为准。</p>'
 }
 function taskRing(text,step,labels){
  const match=/^平台任务\s*·\s*(\d+(?:\.\d+)?)\s*%$/.exec(text)
@@ -254,7 +254,9 @@ async function readDirection(s,el){
   if(!bar||!r.版本)return
   const modes=Object.entries(r.版本).map(([mode,id],i)=>'<button class="'+(s.doc===id?'chosen':'')+'" onclick="switchMode('+id+')">'+(mode==='技术草稿'?'视频直用':E(mode))+'</button>').join('')
   bar.insertAdjacentHTML('afterbegin','<span>'+modes+'</span>')
-  el.querySelector('.inspect').textContent='分镜分析与审核 · '+(r.来源==='技术检测'?'视频直用 · 未做语义分析':r.来源)+(r.一致?'':' · 素材已变化')+' ↗'
+  const d=r.导演
+  if(d)el.querySelector('.inspect').title=d.构想+'\n'+d.依据
+  el.querySelector('.inspect').textContent=d?d.构想.split('｜')[0]+' · '+d.口播+(r.一致?'':' · 素材已变化')+' · 查看依据 ↗':'分镜分析与审核 · '+(r.来源==='技术检测'?'视频直用 · 未做语义分析':r.来源)+(r.一致?'':' · 素材已变化')+' ↗'
  }catch(e){if(el===$('.bench'))el.querySelector('.inspect').textContent='分析未载入 · '+e.message}
 }
 function switchMode(id){
@@ -272,13 +274,18 @@ function openDirection(){
 }
 function directionTab(i){
  const r=viewReport
- if(i===4){closeD();$('.pane:not([hidden]) textarea')?.focus();return}
+ if(i===4){closeD();if(jsonMode)symView();$('.pane:not([hidden]) textarea.part')?.focus();return}
  document.querySelectorAll('.directorTabs button').forEach((b,j)=>b.classList.toggle('on',i===j))
  const p=t=>'<p>'+E(t)+'</p>'
  const shots=r.镜头.map(s=>'<section><b>'+E(s.编号)+' · '+s.起点+'–'+s.终点+' 秒</b>'+Object.entries(s).filter(([k])=>!['起点','终点','编号'].includes(k)).map(([k,v])=>p(k+'　'+v)).join('')+'</section>').join('')
  const issues=(r.待确认||[]).map(x=>'待确认 · '+x)
  const meta=r.元数据||{}
  const views=[p([meta.width+'×'+meta.height,meta.ratio,(meta.fps||'未知')+' fps'].join(' · '))+p(r.时长+' 秒 · '+r.镜头.length+(r.来源==='技术检测'?' 个候选区间':' 个镜头'))+p(r.结构)+p('自动候选切点（秒）　'+(r.切点.join(' / ')||'未检出'))+shots,p(r.外观)+p(r.商品)+issues.map(p).join(''),p(r.人物环境),p(r.音频)+p(r.声音设计||'声音待复核')+(r.转写||[]).map(([t,line])=>p(t+' 秒起 · '+line)).join('')+r.镜头.map(s=>p(s.起点+'–'+s.终点+' 秒　'+(s.声音||'未确认')+' · '+(s.日语||'待确认'))).join(''),'',p(r.一致?'打开版本时已核对文件与商品资料':'素材或商品信息已变化，请重新生成')+r.素材.map(p).join(''),p(r.评分?.[r.模式]?.说明||'未评分')+p(draftDirty?'审核针对已保存版本，当前编辑尚未审核。':'已保存版本的审核结果')+[...r.审核[r.模式],...issues,...r.修改记录.map(x=>'调整 · '+x)].map(p).join('')]
+ if(r.导演){
+  const d=r.导演
+  views[0]='<section><b>导演构想 · '+E(d.版本)+'</b>'+p(d.构想)+(d.重拍||[]).map((x,n)=>p(String.fromCharCode(65+n)+' 段 · '+x)).join('')+p(d.角色)+p(d.口播+' · '+d.依据)+p('分析来源 · '+r.来源+(r.来源==='技术检测'?'，动作语义未核实':''))+'</section>'+views[0]
+  views[3]=p(d.口播+' · '+d.依据)+views[3]
+ }
  $('.auditView').innerHTML=views[i];$('.auditView').scrollTop=0
 }
 
@@ -362,9 +369,9 @@ async function jmSend(setup){
  finally{jmBusy=false;if(scope())paintOutput();msg(jmInfo)}
 }
 
-let symRaw=false,symSeq=0
+let jsonMode=false,symSeq=0
 function symView(){
- symRaw=!symRaw
+ jsonMode=!jsonMode
  syncJSON()
 }
 async function syncJSON(){
@@ -373,10 +380,10 @@ async function syncJSON(){
  const toggle=root.querySelector('#symView'),copyButton=root.querySelector('#symCopy')
  if(!toggle)return
  const pane=src.parentNode,preview=pane.querySelector('.symPreview')
- const show=!jmMode&&!symRaw
+ const show=!jmMode&&jsonMode
  toggle.hidden=!!jmMode
- toggle.textContent=show?'编辑原稿':'查看 JSON'
- copyButton.textContent=jmMode?'复制当前段':'复制 JSON'
+ toggle.textContent=show?'返回分镜':'提交预览'
+ copyButton.textContent=show?'复制 JSON':'复制分镜'
  src.hidden=show
  src.nextElementSibling.hidden=show
  preview.hidden=!show
@@ -401,7 +408,7 @@ async function syncJSON(){
  }
 }
 async function symCopy(){
- if(jmMode)return copy(parts()[segment])
+ if(jmMode||!jsonMode)return copy(parts()[segment])
  const doc=scope()?.doc,i=segment,text=parts()[i],values=studioPrefs.values
  try{
   const {prompt}=await req('symphonyJSON',{doc,i,text,values,linked:withTail(doc,i)})

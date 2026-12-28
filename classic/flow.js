@@ -37,7 +37,7 @@ function inlineChoice(doc,i,question,label,accept){
 }
 async function prepare(doc,i){if(draftDirty)return msg('请先保存编辑后的版本');const limit=creditLimit(),txt=parts()[i]
 if(txt?.includes('技术草稿·待复核'))return msg('视频参考指令尚未载入，请检查素材绑定')
-if(txt?.includes('【任务目标】')){
+if(txt?.includes('【任务目标】')&&!txt.includes('【导演构想】')){
  const need=Number([...txt.matchAll(/^.+–([\d.]+)秒$/gm)].at(-1)?.[1])
  const c=studioPrefs.choices,r=c?.range,v=studioPrefs.values
  if(!need||!v)return msg('请核对分镜时长并刷新模型参数')

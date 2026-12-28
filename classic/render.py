@@ -115,7 +115,45 @@ def finish(file,tail,values,prompt):
  import shutil
  shutil.copy2(file,raw/file.name)
  os.replace(out,file)
+def direct_timeline(text,v):
+ # Source offsets belong to the uploaded clip. Only the output clock scales.
+ sec=v['seconds']
+ if type(sec) not in (int,float) or not math.isfinite(sec) or sec<=0:
+  raise ValueError('目标时长无效')
+ import creation
+ creation.validate([text])
+ total=duration_of(text)
+ def at(t):
+  return f'{float(t)*sec/total:.4f}'.rstrip('0').rstrip('.')
+ def shot(m):
+  lo,hi=at(m[1]),at(m[2])
+  if float(lo)>=float(hi):raise ValueError('目标时长过短，合并短镜头后重试')
+  return lo+'–'+hi+'秒'
+ text=re.sub(r'^(\d+(?:\.\d+)?)–(\d+(?:\.\d+)?)秒$',shot,text,flags=re.M)
+ text=re.sub(r'成片[\d.]+s',f'成片{sec:g}s',text)
+ text=text.replace('9:16',v['ratio'])
+ if v['ratio']!='9:16':text=text.replace('竖屏','所选画幅')
+ text=re.sub(r'1080\s*[×xX*]\s*1920',v['resolution'],text)
+ text+=f'\n【成片节奏】全长{sec:g}秒。以分镜秒数为准，参考片内时间只定位动作。用起势、接触与收势分配时长，不定格补时。'
+ if not v['audio']:
+  text=re.sub('^【声音设计】.*$', '【声音设计】静音，不生成音轨。',text,flags=re.M)
+  text=re.sub(r'^口播：.*$','口播：无',text,flags=re.M)
+  text=re.sub(r'^声音：.*$','声音：静音',text,flags=re.M)
+ else:
+  # A shortened beat must not force a voice actor to rush the original line.
+  spans=re.split(r'(?=^\d+(?:\.\d+)?–\d+(?:\.\d+)?秒$)',text,flags=re.M)
+  for n,part in enumerate(spans[1:],1):
+   a,b=map(float,part.split('秒',1)[0].split('–'))
+   line=re.search(r'^口播：(.+)$',part,re.M)[1]
+   if line!='无' and (b-a<.55 or len(line)>max(5,(b-a)*8)):
+    part=re.sub('^口播：.*$','口播：无',part,flags=re.M)
+    spans[n]=re.sub('^声音：.*$','声音：仅保留轻微环境声。',part,flags=re.M)
+  text=''.join(spans)
+  if not re.search('^口播：(?!无$)',text,re.M) and '全片静音' not in text:
+   text=re.sub('^【声音设计】.*$', '【声音设计】无口播，仅保留分镜指定的环境声与动作声。',text,flags=re.M)
+ return text
 def adapt(text,v):
+ if '【导演构想】' in text:return direct_timeline(text,v)
  sec=v['seconds']
  if '【任务目标】' in text:
   need=duration_of(text)
@@ -256,6 +294,7 @@ def execute(k,task):
  except Exception as e:status(k,('已确认，须人工核对，禁止重提 ' if sent else '暂停 ')+public_error(e))
  finally:waiting.pop(k,None);guard.release()
 def jm_adapt(text,v):
+ if '【导演构想】' in text:return direct_timeline(text,v)
  # Keep the original reference offsets, rescale only the output timeline.
  sec=v['seconds']
  if '【任务目标】' not in text:return adapt(text,v)
