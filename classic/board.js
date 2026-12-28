@@ -108,20 +108,24 @@ async function syncOutput(){
   if(el===$('.bench')){paintOutput();paintClip()}
  }
 }
-let studioPrefs={},syncing=false,syncError='',liveParams=false
+let studioPrefs={},syncing=false,syncError='',liveParams=false,pendingModel=''
 async function fetchPrefs(values,read=false){
  if(syncing)return
- syncing=true;syncError=''
+ syncing=true;syncError='';pendingModel=values?.model||''
  if(scope())paintOutput()
  try{
   const key=scope()?.doc,idx=segment
   const next=await req('parameters',{values,read})
   if(!read&&(key!==scope()?.doc||idx!==segment))throw Error('已切换分段，请重新核对模型及报价')
+  if(!read){
+   const active=next?.values?.model
+   if(!active||(pendingModel&&active!==pendingModel)||!next.models?.some(m=>m.name===active&&m.availability==='verified'&&!m.reason))
+    throw Error('未核实网页选中目标模型，已保留原有配置')
+  }
   studioPrefs=next
-  if(values?.model===standard20&&studioPrefs.values?.model!==standard20)throw Error('未选中 2.0 标准版，请重新核验')
   liveParams=!read
- }catch(e){syncError=(values?.model===standard20?'2.0 标准版核验失败，未切换模型。':'')+e.message;liveParams=false}
- finally{syncing=false;if(scope())paintOutput()}
+ }catch(e){syncError=(pendingModel?pendingModel+' 同步失败。':'')+e.message;liveParams=false}
+ finally{syncing=false;pendingModel='';if(scope())paintOutput()}
 }
 function changeParam(key,value){
  const v=studioPrefs.values
@@ -141,13 +145,19 @@ function settingsGrid(r,editable){
  const disabled=syncing?' disabled':''
  const field=(label,body)=>'<label><small>'+label+'</small>'+body+'</label>'
  const drop=(key,opts,one=false)=>'<select data-key="'+key+'" onchange="changeParam(\''+key+'\',this.value)" '+(one?'disabled':disabled)+'>'+opts+'</select>'
- const choice=(label,key)=>field(label+(c[key].length===1?' · 平台固定':''),drop(key,opt(c[key].map(t=>[String(t),typeof t==='boolean'?t?'开启':'关闭':t]),String(v[key])),c[key].length===1))
- const list=models.map(m=>'<option '+(m.reason?'disabled ':'')+(m.name===v.model?'selected ':'')+'value="'+E(m.name)+'">'+E([m.name,m.rate?.replace(/credits?\/s/i,'积分/秒')||'积分未提供',m.eta||'时间未提供',m.reason||'可用'].join(' · '))+'</option>').join('')
+ const choice=(label,key)=>field(label+(c[key].length===1?' · 仅此选项':''),drop(key,opt(c[key].map(t=>[String(t),typeof t==='boolean'?t?'开启':'关闭':t]),String(v[key])),c[key].length===1))
+ const list=models.map(m=>{
+  const blocked=liveParams&&m.availability==='disabled'
+  const selected=m.name===(pendingModel||v.model)
+  const state=syncing&&selected?'核验中':blocked?m.reason||'网页禁用':liveParams&&m.availability==='verified'&&m.name===v.model?'已核验':'待核验'
+  const label=[m.name,m.rate?.replace(/credits?\s*\/\s*s/i,'积分/秒')||'积分未提供',m.eta||'时间未提供',state].join(' · ')
+  return '<option '+(blocked?'disabled ':'')+(selected?'selected ':'')+'value="'+E(m.name)+'">'+E(label)+'</option>'
+ }).join('')
  const d=c.range
  const time=d?field('目标时长 · '+d.min+'–'+d.max+' 秒','<span class=slide><input type=range data-key=seconds min="'+d.min+'" max="'+d.max+'" step="'+d.step+'" value="'+v.seconds+'" oninput="this.nextElementSibling.textContent=this.value+\' 秒\'" onchange="changeParam(\'seconds\',this.value)"'+disabled+'><b>'+v.seconds+' 秒</b></span>'):choice('目标时长','slot')
- return '<div class=paramGrid>'+field('生成模型',drop('model',list))+time+field('所需积分','<strong>'+E(syncing?'核对中':studioPrefs.cost||'未提供')+'</strong>')+
+ return warn+'<div class=paramGrid>'+field('生成模型',drop('model',list))+time+field(liveParams||syncing?'所需积分':'上次报价','<strong>'+E(syncing?'核对中':studioPrefs.cost||'未提供')+'</strong>')+
  choice('分辨率','resolution')+choice('视频比例','ratio')+choice('生成音频','audio')+
- field('预计生成时间',E(studioPrefs.eta||'未提供'))+field('当前模型状态',syncing?'正在同步…':liveParams?'网页已核验 · 可用':'提交前复核')+'<div style="flex-direction:column">'+refresh+'</div></div>'+warn+
+ field('预计生成时间',E(syncing?'核对中':studioPrefs.eta||'未提供'))+field('当前模型状态',syncing?'正在同步…':liveParams?'网页已选中':syncError?'同步失败 · 未提交':'缓存 · 待核验')+'<div style="flex-direction:column">'+refresh+'</div></div>'+
  '<p class=psInfo>参数读取于 '+E(at)+' · '+(v.seconds!==15?'按原片时长校验档位，超长部分回传后裁切。':'参考片时长独立校验。')+' 以提交前网页报价为准。</p>'
 }
 function taskRing(text,step,labels){
@@ -180,7 +190,7 @@ function paintOutput(){
   status=taskRing(stage===2?'正在生成参考指令':String(z||'等待接收原片'),stage,['获取原片','校验视频','生成指令'])
  }
  const action=busy?'<button class=goVideo disabled>正在提交…</button>':r?.file?'<video controls src="/data/'+E(r.file)+'"></video>':r?.ready?btn('确认消耗 '+E(r.cost)+' 并生成','resolveCost('+id+',true)')+btn('取消','resolveCost('+id+',false)'):!s.doc?'<p>指令保存后可准备生成。</p>':editable?'<button class=goVideo '+(syncing||!studioPrefs.values||syncError||creditLimit()===null?'disabled':'')+' onclick="prepare('+id+')">生成 '+String.fromCharCode(65+segment)+' 段 · '+E(studioPrefs.cost||'请刷新报价')+'</button>':''
- const login=/登录|验证或检查积分/.test(syncError+' '+(r?.status||''))?btn('手动登录 Symphony（打开 Chrome）','loginSymphony()'):''
+ const login=/\[SYM_(AUTH|CHALLENGE)\]|登录|验证或检查积分/.test(syncError+' '+(r?.status||''))?btn('手动登录 Symphony（打开 Chrome）','loginSymphony()'):''
  const retry=r?.values&&!r.matches?.length&&!r.file&&/^(中断|已确认)/.test(r.status)?btn('重新检查成片 · 不再次生成','retrieveVideo('+id+')'):''
  const candidates=!r?.file&&r?.matches?.length?r.matches.map((f,j)=>'<div><video controls src="/data/'+E(f)+'"></video>'+btn('绑定候选 '+(j+1),'retrieveVideo('+id+','+j+')')+'</div>').join(''):''
  const panel=loading?'':busy?'<div class=quote>'+E(describeParams(studioPrefs))+'</div>':settingsGrid(r,editable)

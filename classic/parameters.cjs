@@ -1,30 +1,62 @@
 // Read and operate the visible Symphony composer only.
-module.exports=async function({box,foot,right,editor,page},want={},strict=false){
- const wait=(ms=420)=>page.waitForTimeout(ms)
- const trigger=foot.getByText(/^Dreamina Seedance/i).filter({visible:true}).first()
+async function chooseModel(page,foot,requested){
+ const trigger=foot.getByText(/^(?:Dreamina\s+)?Seedance\b/i).filter({visible:true}).first()
  const title=async()=> (await trigger.innerText()).split('\n')[0].trim()
- await trigger.waitFor()
+ await trigger.waitFor().catch(()=>{throw Error('网页未显示 Seedance 模型选择器，请检查创作页和登录状态')})
  const current=await title()
  await trigger.click()
- const rows=foot.locator('[slot^=slot-item-render]:visible')
- await rows.first().waitFor();await wait()
- const models=await rows.evaluateAll(xs=>xs.map((x,index)=>{
+ // Some builds portal the menu outside the composer. Prefer the option
+ // wrappers, never a nested badge, tooltip or disabled auxiliary button.
+ const slots=page.locator('[slot^=slot-item-render]:visible').filter({hasText:/Seedance/i})
+ const roles=page.locator('[role=option]:visible,[role=menuitem]:visible,[role=menuitemradio]:visible').filter({hasText:/Seedance/i})
+ await slots.or(roles).first().waitFor().catch(()=>{throw Error('未读到网页模型列表，请刷新模型')})
+ await page.waitForTimeout(420)
+ const rows=await (await slots.count()?slots:roles).elementHandles()
+ const models=(await Promise.all(rows.map((row,index)=>row.evaluate((x,index)=>{
   const lines=x.innerText.split('\n').map(s=>s.trim()).filter(Boolean)
-  const name=lines[0],rate=lines.find(s=>/credits?\/s|积分\/秒/i.test(s)),eta=lines.find(s=>/^\d+(\.\d+)?\s*(s|m|h|秒|分钟|小时)$/i.test(s))
-  const disabled=x.matches('[aria-disabled=true]')||x.querySelector('[aria-disabled=true],[name=filled-lock],.cursor-not-allowed')
-  return {index,name,rate,eta,reason:disabled?(lines.find(s=>/繁忙|充值|locked|busy/i.test(s))||'平台锁定'):''}
- }).filter(x=>/Seedance/i.test(x.name)))
- const target=want.model?models.find(x=>x.name===want.model):models.find(x=>x.name===current&&!x.reason)||models.find(x=>!x.reason)
- if(!target||target.reason)throw Error('模型不可用 · '+(target?.reason||'网页未列出，请刷新模型'))
- if(target.name!==current)await rows.nth(target.index).click()
- else await rows.nth(target.index).getByText(current,{exact:true}).first().click()
- await wait(800)
- const model=target.name
- if(await title()!==model)throw Error('网页模型切换未生效')
+  const name=lines.find(s=>/^(?:Dreamina\s+)?Seedance\b/i.test(s))
+  const rate=lines.find(s=>/credits?\s*\/\s*s|积分\s*\/\s*秒/i.test(s))
+  const eta=lines.find(s=>/^\d+(\.\d+)?\s*(s|m|h|秒|分钟|小时)$/i.test(s))
+  const option='[role=option],[role=menuitem],[role=menuitemradio],[role=button],button'
+  const owner=x.closest(option)||[...x.querySelectorAll(option)].find(y=>name&&y.getClientRects().length&&y.innerText.includes(name))
+  const disabled=[x,owner].some(y=>y?.matches(':disabled,[disabled],[aria-disabled=true],[data-disabled=true],[data-disabled=""]'))
+  const reason=lines.find(s=>/^(?:locked|temporarily unavailable|unavailable|disabled|upgrade required|已锁定|暂不可用|不可用|未开放|需升级|利用不可|ロック中)$/i.test(s))||(disabled?'网页明确禁用该模型':'')
+  return {index,name,rate,eta,availability:reason?'disabled':'unverified',reason}
+ },index)))).filter(x=>x.name)
+ // No fallback to another model for an explicit selection or a paid job.
+ const model=requested||current
+ const found=models.filter(x=>x.name===model)
+ if(found.length!==1)throw Error(model+(found.length?' · 网页列出多个同名模型':' · 网页未列出，请刷新模型'))
+ const target=found[0]
+ if(target.reason)throw Error(model+' · '+target.reason)
+ const row=rows[target.index]
+ if(!(await row.innerText()).split('\n').some(s=>s.trim()===model))throw Error('网页模型列表已变化，请重新选择')
+ // A control in the centre of a row may be a separate tooltip or CTA.
+ // Click the label when available, without overriding actionability checks.
+ const label=await row.$('text='+JSON.stringify(model))
+ const control=label&&await label.isVisible()?label:row
+ try{await control.click({timeout:5000})}
+ catch(e){throw Error('网页未接受模型选择 · '+model+'，请检查当前选项状态后重试')}
+ // Never use the still-visible menu item as proof of selection.
+ await slots.or(roles).first().waitFor({state:'hidden',timeout:5000}).catch(()=>{throw Error('模型列表未收起，未能确认网页选中 '+model)})
+ await page.waitForTimeout(800)
+ for(let n=0;n<12&&await title()!==model;n++)await page.waitForTimeout(200)
+ const verify=async()=>{
+  const actual=await title()
+  if(actual!==model)throw Error('网页模型不一致，要求 '+model+'，实际 '+actual+'。未提交')
+ }
+ await verify()
+ target.availability='verified'
+ return {model,models,target,verify}
+}
+module.exports=async function({box,foot,right,editor,page},want={},strict=false){
+ const wait=(ms=420)=>page.waitForTimeout(ms)
+ if(strict&&!want?.model)throw Error('缺少目标模型，请重新同步模型和报价')
+ const {model,models,target,verify}=await chooseModel(page,foot,want.model)
  const duration=foot.getByText(/^\d+\s*(s|秒)$/).filter({visible:true})
  const values={model},choices={}
  async function settings(apply){
-  if(await title()!==model)throw Error('网页模型已变化')
+  await verify()
   await duration.click();await wait()
   const slider=box.locator('[role=slider]:visible').first()
   const selects=box.locator('.KsSelect:visible')
@@ -78,10 +110,11 @@ module.exports=async function({box,foot,right,editor,page},want={},strict=false)
   values.audio=desired;choices.audio=locked?[desired]:[true,false]
   await duration.click();await wait(650)
   if(parseFloat(await duration.innerText())!==values.seconds)throw Error('页面时长不一致')
+  await verify()
  }
  await settings(true)
  if(strict&&Object.keys(values).some(k=>values[k]!==want[k]))throw Error('平台参数与工作台不符')
  const price=right.locator('.KsButton:visible').filter({has:page.locator('.KsIconCoin')})
  const amount=await price.count()===1?(await price.innerText()).trim():''
- return {info:{models,values,choices,cost:/^\d+$/.test(amount)?amount+' 积分':null,eta:target.eta},verifySettings:()=>settings(false)}
+ return {info:{models,values,choices,cost:/^\d+$/.test(amount)?amount+' 积分':null,eta:target.eta},verifySettings:()=>settings(false),verifyModel:verify}
 }

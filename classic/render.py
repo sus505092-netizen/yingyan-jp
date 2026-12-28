@@ -42,11 +42,20 @@ def resume_observation(k,task,delay):
  timer.start()
 def manual_login():
  if not guard.acquire(False):raise ValueError('Symphony 正忙，请在当前任务结束后登录')
+ child=None
  try:
-  child=subprocess.Popen([str(ROOT/'node.exe'),str(ROOT/'symphony.cjs')],stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,encoding='utf8',creationflags=0x08000000)
+  child=subprocess.Popen([str(ROOT/'node.exe'),str(ROOT/'symphony.cjs')],stdin=subprocess.PIPE,stdout=subprocess.PIPE,encoding='utf8',creationflags=0x08000000)
   child.stdin.write(dump(dict(login=True))+'\n')
   child.stdin.close()
+  line=next(watch_process(child,time.monotonic()+130),None)
+  if not line:raise ValueError('专用 Chrome 未返回页面状态')
+  info=json.loads(line)
+  if info.get('state')!='手动窗口':
+   raise ValueError(public_error(info.get('reason','专用窗口尚未就绪')))
  except Exception:
+  if child:
+   try:child.wait(timeout=10)
+   except subprocess.TimeoutExpired:child.kill();child.wait()
   guard.release()
   raise
  def wait_login():
@@ -57,21 +66,35 @@ def manual_login():
  except Exception:
   child.kill();guard.release()
   raise
- return dict(message='请在专用 Chrome 完成登录后关闭窗口，再刷新模型与报价')
+ return dict(message=info['message'])
+def cached_preferences(old):
+ # Only the last inspected session can attest a selected or disabled model.
+ # In particular, older builds inferred a lock from decorative menu icons.
+ if not isinstance(old,dict) or not isinstance(old.get('models'),list):return {}
+ if not old.get('choices') or not old.get('values'):return {}
+ return dict(old,models=[dict(m,reason='',availability='unverified') for m in old['models'] if isinstance(m,dict) and m.get('name')])
+def verified_preferences(info,want):
+ selected=info.get('values',{}).get('model')
+ rows=[m for m in info.get('models',[]) if m.get('name')==selected]
+ if not selected or (want.get('model') and want['model']!=selected) or len(rows)!=1 or rows[0].get('availability')!='verified' or rows[0].get('reason'):
+  raise ValueError('未核实网页选择的模型，保留原有配置，请重试')
+ return dict(info,at=now())
 def preferences(b):
  if b.get('manualLogin') is True:return manual_login()
  with lock:old=json.loads(setting('studioOptions','{}'))
- if b.get('read'):return old
+ if b.get('read'):return cached_preferences(old)
  if not guard.acquire(False):raise ValueError('浏览器正在处理其他操作')
  try:
   want=b.get('values',old.get('values',{}))
-  r=subprocess.run([str(ROOT/'node.exe'),str(ROOT/'symphony.cjs')],input=dump(dict(options=True,values=want))+'\n',capture_output=True,encoding='utf8',creationflags=0x08000000,timeout=80)
+  r=subprocess.run([str(ROOT/'node.exe'),str(ROOT/'symphony.cjs')],input=dump(dict(options=True,values=want))+'\n',capture_output=True,encoding='utf8',creationflags=0x08000000,timeout=160)
   if not r.stdout.strip():raise ValueError('请关闭占用工作台的 Symphony 专用窗口后重试')
   msg=json.loads(r.stdout.splitlines()[-1])
   if 'info' not in msg:raise ValueError(msg.get('reason',msg['state']))
-  result=dict(msg['info'],at=now())
+  result=verified_preferences(msg['info'],want)
   with lock,db:put('studioOptions',dump(result))
   return result
+ except subprocess.TimeoutExpired:
+  raise ValueError('同步 Symphony 参数超时，未确认模型，请检查创作页后重试')
  finally:guard.release()
 def duration_of(text):
  return float(re.findall(r'^.+–([\d.]+)秒$',text,re.M)[-1])

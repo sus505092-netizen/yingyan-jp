@@ -1,7 +1,12 @@
 const {chromium}=require('playwright-core'),path=require('path'),fs=require('fs'),readline=require('readline')
 const input=readline.createInterface({input:process.stdin})[Symbol.asyncIterator]()
 const send=(state,extra={})=>console.log(JSON.stringify({state,...extra}))
-function taskDebug(e){if(process.env.JP_DIAG)console.error(e.stack.slice(-1200))}
+function taskDebug(e){if(process.env.JP_DIAG)console.error(step,e.name)}
+function safeMessage(e){
+ const first=String(e.message).split('\n')[0]
+ if(/https?:|[?#]|authorization|bearer |cookie|password|token[=:]/i.test(first))return '操作未完成，已省略可能含凭据的网页信息。'
+ return first.slice(0,125)
+}
 let step="启动浏览器"
 let ctx
 ;(async()=>{
@@ -16,37 +21,43 @@ if(!task.login){
   if(process.env.JP_DIAG)console.error((await session.send('Browser.getWindowBounds',{windowId})).bounds.windowState)
  }catch(e){taskDebug(e)}finally{await session.detach()}
 }
-let httpError=0
-page.on('response',r=>{if(r.request().isNavigationRequest()&&r.frame()===page.mainFrame()&&r.status()>=400)httpError=r.status()})
-const response=await page.goto('https://ads.tiktok.com/creative/creativestudio/image-to-video',{waitUntil:'domcontentloaded',timeout:45000})
-.catch(e=>{if(httpError)throw Error('Symphony 拒绝加载网页 (HTTP '+httpError+')，请核对登录与访问权限');throw Error('Symphony 网页无法加载，请检查网络或手动登录。'+(e.message.match(/net::ERR_[A-Z_]+/)?.[0]||'连接超时'))})
-if(response&&response.status()>=400)throw Error('Symphony 网页返回 HTTP '+response.status()+'，请检查网络或手动登录')
-const text=()=>page.locator('body').innerText({timeout:6000})
-await page.waitForTimeout(3500)
-const verify=async()=>{
- const body=await text()
- if(/captcha|验证码|セキュリティ認証|verify you are human|积分不足|insufficient credits/i.test(body))throw Error('请手动登录处理验证或检查积分')
- if(!page.url().startsWith('https://ads.tiktok.com/creative/creativestudio/image-to-video')||/Log in|Sign in|ログイン|登录/i.test(body))throw Error('请点击手动登录后重试')
- return body
-}
-if(await page.getByRole('button',{name:'Get started',exact:true}).first().isVisible()){await page.getByRole('button',{name:'Get started',exact:true}).first().click();await page.waitForTimeout(3000)}
-if(task.inspect){await page.waitForTimeout(8500);send('页面检查',{title:await page.title(),fields:await page.locator('input[type=file]').count(),buttons:(await page.locator('button:visible').allTextContents()).map(t=>t.trim()).filter(Boolean).slice(0,12)});return}
+const {navigate,pageAccess}=require('./sym_access.cjs')
+step='打开 Symphony'
+await navigate(page,state=>{if(!task.login&&!task.options&&!task.recover)send(state)},task.recover)
 page.setDefaultTimeout(10000)
 const box=page.locator('[data-chatbox-part=container]:visible')
 const editor=box.locator('[contenteditable=true]:visible')
-if(task.login||await page.getByRole('button',{name:'Log in',exact:true}).isVisible()||!page.url().includes('/image-to-video')){
- if(task.login!==true)throw Error('Symphony 登录已失效或页面跳转，请点击手动登录后重试')
- send('等待手动登录，请完成后关闭专用窗口')
+const verify=async()=>{
+ const error=await pageAccess(page)
+ if(error)throw error
+}
+await page.waitForTimeout(3500)
+const initial=await pageAccess(page,true)
+const manual=task.login===true&&['AUTH','CHALLENGE','LANDING'].includes(initial?.code)
+if(initial&&!manual)throw initial
+const start=page.getByRole('button',{name:'Get started',exact:true})
+if(!initial&&!await box.count()&&await start.count()===1&&await start.isVisible()){
+ await verify()
+ await start.click()
+ await page.waitForTimeout(3000)
+}
+if(task.inspect){send('页面检查',{fields:await page.locator('input[type=file]').count(),buttons:await page.locator('button:visible').count()});return}
+if(task.login===true){
+ const error=initial||await pageAccess(page,true)
+ if(!error)await box.waitFor({timeout:15000})
+ send('手动窗口',{message:error?'请完成'+(error.code==='CHALLENGE'?'平台验证':'账号登录')+'，关闭专用窗口后刷新模型。':'已打开创作页。关闭专用窗口后刷新模型。'})
  await ctx.waitForEvent('close',{timeout:900000});return
 }
 const results=require('./results.cjs')
 if(task.recover){await verify();await page.waitForTimeout(3000);await results(page,task,send,task.eta,0);return}
 await verify()
-await box.waitFor({timeout:25000})
+try{await box.waitFor({timeout:25000})}
+catch(e){await verify();throw Error('[SYM_EDITOR] 未找到创作编辑器，请检查页面是否加载完整。')}
 await verify()
 const head=box.locator('[data-chatbox-part=header]'),foot=box.locator('[data-chatbox-part=footer]').last(),right=foot.locator(':scope > div').last()
 if(await editor.count()!==1||await editor.evaluate(e=>!!e.querySelector('.node-mention')||[...e.childNodes].some(p=>p.innerText?.trim()&&!p.querySelector?.('[data-react-placeholder]')))||await head.locator('img:visible,video:visible').count())throw Error('检测到已有草稿或编辑器不唯一，未覆盖')
-const {info,verifySettings}=await require('./parameters.cjs')({box,foot,right,editor,page},task.values,!task.options)
+step='同步 Symphony 模型与参数'
+const {info,verifySettings,verifyModel}=await require('./parameters.cjs')({box,foot,right,editor,page},task.values,!task.options)
 if(task.options){send('参数',{info});return}
 const {model,seconds}=info.values
 const jsonInput=require('./sym_input.cjs')
@@ -156,11 +167,12 @@ if((await input.next()).value!=='confirm')return
 if(await check()!==cost)throw Error('本次积分变化，请重新确认')
 const baseline=await results(page,task,send,null,true)
 if(task.attempt&&baseline>0)throw Error('该编号已在历史记录出现，停止重复提交')
+await verifyModel()
 step='提交生成'
 send('提交中')
 await button.click({timeout:6000})
 send('已提交 · 等待平台成片')
 step='等待平台回传'
 await results(page,task,send,info.eta,baseline)
-})().catch(e=>send('暂停',{reason:taskDebug(e) || step+' · '+e.message.split('\n')[0].slice(0,125)})).finally(async()=>{if(ctx)await ctx.close();process.exit()})
+})().catch(e=>send('暂停',{reason:taskDebug(e) || step+' · '+safeMessage(e)})).finally(async()=>{if(ctx)await ctx.close();process.exit()})
 
