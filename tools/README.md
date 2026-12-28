@@ -2,13 +2,30 @@
 
 在 Windows x64 的仓库根目录运行以下 PowerShell 命令。默认读取本机映研 JP 的 Python 3.12、Electron、Node、FFmpeg、Playwright、DTK 和干净预置商品，使用 electron-builder 缓存中的 NSIS 3。
 
+### 离线识别依赖
+
+先将以下公开构建依赖置于仓库根目录下的 .p1-local/product-304/。该目录不进入 Git。构建脚本 [product_model.py](product_model.py) 对照固定 SHA-256 校验每项输入，校验失败即停止。应用运行时无需下载模型。
+
+| 来源 | 本机文件名 |
+| --- | --- |
+| [CLIP ONNX 图像编码器](https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/6b7c523703ae26e39be4b03774966f8571c7f523/onnx/vision_model_quantized.onnx) | vision_model_quantized.onnx |
+| [CLIP ONNX 文本编码器](https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/6b7c523703ae26e39be4b03774966f8571c7f523/onnx/text_model_quantized.onnx) | text_model_quantized.onnx |
+| [分词文件](https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/6b7c523703ae26e39be4b03774966f8571c7f523/tokenizer.json) | tokenizer.json |
+| [OpenAI CLIP 授权文本](https://raw.githubusercontent.com/openai/CLIP/main/LICENSE) | CLIP-LICENSE |
+| [NumPy 1.26.4](https://pypi.org/project/numpy/1.26.4/#files) 的 cp312-cp312-win_amd64.whl | numpy.whl |
+| [ONNX Runtime 1.21.0](https://pypi.org/project/onnxruntime/1.21.0/#files) 的 cp312-cp312-win_amd64.whl | onnxruntime.whl |
+
+文本编码器只在构建时为公开的商品类目短语生成特征向量。打包图像编码器、特征向量、CPU 运行库及授权文本，不打包开发机的商品图库。开发时可单独用 product_model.py 构建到新的临时目录，用解包版验证离线推理。本地图库以一级文件夹名表示品类，默认读取 D:\产品图，可设置 JP_PRODUCT_LIBRARY 指向其他目录。
+
+### 构建与复核
+
 ~~~powershell
 & "$env:LOCALAPPDATA\Programs\YingyanJP3\resources\app\runtime\python.exe" -B -X utf8 tools/package.py
 ~~~
 
 可用 --base 指定含 YingyanJP.exe 的干净 3.0.2 发布目录，用 --nsis 指定 makensis.exe。不要将用户资料目录作为输入。构建期间请保持 classic 目录不变。
 
-每次构建使用独立的 .p1-local/classic-3.0.3-* 目录。仅选用带 verified.json 的目录下的 release/Codex工作台.exe。校验记录包括安装包摘要、字节数、文件数及逐项源码摘要。审核发布前应核对摘要及来源，勿上传整个构建目录。
+每次构建使用独立的 .p1-local/classic-3.0.4-* 目录。仅选用带 verified.json 的目录下的 release/Codex工作台.exe。校验记录包括安装包摘要、字节数、文件数及逐项源码摘要。审核发布前应核对摘要及来源，勿上传整个构建目录。
 
 - 只打包 package.py 的 SOURCES 清单中的仓库文件，运行依赖和预置数据必须通过固定摘要检查。新增源文件需同步清单。
 - 先检查七类预置商品、空业务表、扩展配对占位符及脚本语法，再由 NSIS 按明细构建。依赖升级时需重新审核来源和清单。

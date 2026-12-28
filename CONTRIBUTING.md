@@ -8,10 +8,15 @@
 $app = "$env:LOCALAPPDATA\Programs\YingyanJP3\resources\app"
 $py = "$app\runtime\python.exe"
 $env:Path = "$app\runtime;$env:Path"
+& $py -B -X utf8 tests/product_match.py
+& $py -B -X utf8 tests/product_intake.py
+& $py -B -X utf8 tests/product_form.py
 & $py -B -X utf8 tests/director_unit.py
 & $py -B -X utf8 tests/model_cache.py
 & "$app\node.exe" tests/model_dom.cjs $app
 ~~~
+
+构建后可用 `tests/product_form.py --packaged <app目录>` 在解包后的程序上复验，目录须包含经过校验的干净种子。加 `--capture` 才会更新建档截图。`tests/product_generalization.py <app目录> <分品类图库>` 仅在本机诊断离线分类，按图排除自身后统计建议、弃权和目录名吻合数。同一商品的其他角度仍可能留在参考集中，目录标签未必准确，此结果不能作为新商品的通用识别率。
 
 有授权、离线的备份时，可额外运行以下测试。请将变量替换为备份的 data 目录、其中有本地原片的短视频稿件编号和双段稿件编号。两个脚本在临时工作区写入，来源数据库只读。
 

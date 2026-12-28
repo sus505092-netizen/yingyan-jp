@@ -10,18 +10,20 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
+import sys
 
 TOOLS = Path(__file__).resolve().parent
 ROOT = TOOLS.parent
 APP = 'resources/app/'
-VERSION = '3.0.3'
+VERSION = '3.0.4'
 INSTALLER = 'release/Codex工作台.exe'
 # Source is always taken from this checkout. Never copy app code from an installation.
 SOURCES = """
     analysis_local.py app.py assets.py astral.png bench.css board.js clips.py collector.py
     creation.py desktop.cjs directing.py director.py dragon.ico DTK-LICENSE DTK-NOTICE
     flow.js index.html jimeng_catalog.json jimeng_web.cjs jimeng.py materials.py models.py
-    package.json parameters.cjs posters.py render.py results.cjs search.py server.py
+    package.json parameters.cjs posters.py product_intake.py product_match.py
+    product_classifier.py product_form.js product_form.css render.py results.cjs search.py server.py
     services.py style.css sym_access.cjs sym_input.cjs sym_json.py symphony.cjs terms.py
     ui.js work.py workspace.js bridge/download.js bridge/manifest.json bridge/worker.js
 """.split()
@@ -154,6 +156,12 @@ def main():
     for name in SOURCES:
         shutil.copyfile(ROOT / 'classic' / name, app / name)
         files[APP + name] = sha(app / name)
+    # Prepare model assets in a separate interpreter so native DLLs are released
+    # before packaging. Only the verified encoders and generated data enter the stage.
+    run(ROOT, sys.executable, '-I', '-B', '-X', 'utf8', TOOLS / 'product_model.py', app / 'vision')
+    for path in (app / 'vision').rglob('*'):
+        if path.is_file():
+            files[path.relative_to(stage).as_posix()] = sha(path)
     check(app)
     write_recipe(lab, files)
     (lab / 'release').mkdir()

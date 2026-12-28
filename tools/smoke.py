@@ -18,7 +18,7 @@ def guard(event, args):
 
 def check(pkg, home):
     shutil.copytree(pkg / 'seed', home / 'data')
-    os.environ.update(JP_HOME=str(home), JP_INSTANCE='verify', LOCALAPPDATA=str(home),
+    os.environ.update(JP_PRODUCT_LIBRARY="", JP_HOME=str(home), JP_INSTANCE='verify', LOCALAPPDATA=str(home),
                       USERPROFILE=str(home), PATH=str(pkg / 'runtime') + ';' + os.environ['SystemRoot'] + r'\System32')
     sys.path.insert(0, str(pkg))
     sys.addaudithook(guard)
@@ -26,6 +26,13 @@ def check(pkg, home):
     if app.ROOT != pkg or Path.cwd().resolve() != home:
         raise ValueError('Wrong source or profile')
     services.init()
+    import product_classifier
+    from PIL import Image
+    with Image.open(pkg / 'seed' / '1.jpg') as src:
+        vector = product_classifier._vector(src.convert('RGB'))
+        if vector.shape != (512,) or not .99 <= float(vector @ vector) <= 1.01:
+            raise ValueError('Packaged vision inference failed')
+
     assets.stop.set()
     assets.init().join()
     creation.stop.set()
@@ -52,7 +59,7 @@ def check(pkg, home):
                     return reply.read()
 
             fetch('/_ready')
-            for name in ('index.html', 'style.css', 'bench.css', 'ui.js', 'board.js', 'flow.js', 'workspace.js'):
+            for name in ('index.html', 'style.css', 'bench.css', 'ui.js', 'board.js', 'flow.js', 'workspace.js','product_form.js','product_form.css'):
                 if fetch('/' + name) != (pkg / name).read_bytes():
                     raise ValueError('Unexpected response for ' + name)
             state = json.loads(fetch('/state', 'POST'))
@@ -60,7 +67,7 @@ def check(pkg, home):
                 raise ValueError('Unexpected first-launch contents')
             if not all((home / 'data' / p['img']).is_file() for p in state['products']):
                 raise ValueError('Missing product image')
-            print('Smoke OK: packaged imports, 7 static resources, isolated profile, 7 products', flush=True)
+            print('Smoke OK: packaged imports, 9 static resources, isolated profile, 7 products', flush=True)
         finally:
             httpd.shutdown()
             app.pool.shutdown()
