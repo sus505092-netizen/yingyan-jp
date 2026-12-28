@@ -1,0 +1,16 @@
+# 五页版 Windows 安装包
+
+在 Windows x64 的仓库根目录运行以下 PowerShell 命令。默认读取本机映研 JP 的 Python 3.12、Electron、Node、FFmpeg、Playwright、DTK 和干净预置商品，使用 electron-builder 缓存中的 NSIS 3。
+
+~~~powershell
+& "$env:LOCALAPPDATA\Programs\YingyanJP3\resources\app\runtime\python.exe" -B -X utf8 tools/package.py
+~~~
+
+可用 --base 指定含 YingyanJP.exe 的干净 3.0.2 发布目录，用 --nsis 指定 makensis.exe。不要将用户资料目录作为输入。构建期间请保持 classic 目录不变。
+
+每次构建使用独立的 .p1-local/classic-3.0.3-* 目录。仅选用带 verified.json 的目录下的 release/Codex工作台.exe。校验记录包括安装包摘要、字节数、文件数及逐项源码摘要。审核发布前应核对摘要及来源，勿上传整个构建目录。
+
+- 只打包 package.py 的 SOURCES 清单中的仓库文件，运行依赖和预置数据必须通过固定摘要检查。新增源文件需同步清单。
+- 先检查七类预置商品、空业务表、扩展配对占位符及脚本语法，再由 NSIS 按明细构建。依赖升级时需重新审核来源和清单。
+- 在新目录中静默解包，不创建桌面快捷方式或卸载注册表项。逐个核对文件内容，随后在一次性资料目录和随机本地端口验证后端模块、应用资源与初始商品。
+- 此测试不启动完整 Electron 窗口，不连线上账号，不做浏览器上传、模型切换、计费生成或安装升级验收。
