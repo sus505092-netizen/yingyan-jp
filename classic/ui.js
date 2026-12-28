@@ -56,6 +56,7 @@ function words(p,l){
  return Array.from(new Set([...(a?.terms[l]||[]),...syn]))
 }
 function product(p){
+ if(!p)return newProduct()
  let a=P(p)||{name:'',rule:'',kw:''}
  modal(`<h2>商品资料</h2><label>商品名称 <input id=name value="${E(a.name)}"></label><label>分类<input id=category value="${E(a.category||a.name)}"></label><label>真实卖点<input id=selling value="${E(a.selling||'')}"></label><label>禁止宣传<input id=prohibited value="${E(a.prohibited||'')}"></label><label>真实规格、结构与用途</label><textarea id=rule>${E(a.rule||'')}</textarea><label>补充检索词（顿号分隔）</label><textarea id=kw>${E(a.kw)}</textarea>${p?'<details><summary>编辑多语言词库</summary>'+langs().map((l,i)=>'<label>'+l+'<input class=term value="'+E(words(p,l).join('、'))+'"></label>').join('')+'</details>':''}${btn('保存资料','saveProduct('+p+')')}${p?'<div class=references>'+[['image','商品图'],['person','人物参考（可选）'],['scene','场景参考（可选）']].map(([k,t])=>'<div>'+img(k=='image'?a.img:a[k])+file(t,k,p,'new')+'</div>').join('')+'</div>':''}`)
 }

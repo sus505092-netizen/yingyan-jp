@@ -156,6 +156,9 @@ def handle(path,raw):
    else:put('frame'+v+'_'+str(p),name)
   return
  b=json.loads(raw);p=int(b.get('p',0));v=b.get('v','')
+ if path=='/product-scan' or (path=='/product' and not p and 'image' in b):
+  import product_intake
+  return product_intake.scan(b) if path=='/product-scan' else product_intake.create(b)
  if path=='/direction':
   import director
   return director.report_for(b)

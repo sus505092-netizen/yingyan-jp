@@ -40,11 +40,12 @@ def config(b):
    if b.get('vision') or b.get('speech'):
     if b.get('allowMedia') is not True:raise ValueError('请先确认模型服务及素材使用范围')
    put('modelConsent',dump([addr,b.get('vision'),b.get('speech')]))
+   put('autoProduct',int(bool(b.get('autoProduct') is True and addr and b.get('vision'))))
    if addr!=setting('base'):put('aikey','')
    for k in ['dtkey','aikey']:
     if b.get(k):put(k,protect(b[k].encode()))
    for k in ['base','vision','speech']:put(k,addr if k=='base' else b[k])
-  return dict(dtk=bool(setting('dtkey')),ai=bool(setting('aikey')),**{k:setting(k) for k in ['base','vision','speech']})
+  return dict(autoProduct=bool(setting('autoProduct')),dtk=bool(setting('dtkey')),ai=bool(setting('aikey')),**{k:setting(k) for k in ['base','vision','speech']})
 class Direct(http.HTTPRedirectHandler):
  def redirect_request(self,*args):return None
 client=http.build_opener(Direct,http.ProxyHandler({}))

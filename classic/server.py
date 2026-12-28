@@ -13,7 +13,7 @@ class H(BaseHTTPRequestHandler):
    self.send_response(200);self.send_header('X-Instance',os.getenv('JP_INSTANCE','dev'));self.end_headers();return
   f=urlsplit(self.path).path[1:] or 'index.html'
   if f=='astral.png':return self.send((ROOT/f).read_bytes(),'image/png')
-  if f in ('index.html','workspace.js','ui.js','flow.js','style.css','board.js','bench.css') and (ROOT/f).exists():return self.send((ROOT/f).read_bytes(),mimetypes.guess_type(f)[0]+'; charset=utf-8')
+  if f in ('index.html','workspace.js','ui.js','flow.js','style.css','board.js','bench.css','product_form.js','product_form.css') and (ROOT/f).exists():return self.send((ROOT/f).read_bytes(),mimetypes.guess_type(f)[0]+'; charset=utf-8')
   if re.fullmatch(r'data/(?:[\w-]+\.(?:jpg|png|mp4|wav|webp)|[a-f0-9]{32}\.mp4\.[0-5]\.mp4)',f) and Path(f).exists():
    n=Path(f).stat().st_size;rg=re.match(r'bytes=(\d+)-(\d*)',self.headers.get('Range',''))
    a,b=(int(rg[1]),min(n-1,int(rg[2] or n-1))) if rg else (0,n-1)
