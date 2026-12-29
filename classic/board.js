@@ -4,7 +4,7 @@ function board(a,p,d,state,content){
  const root='<div class="bench" data-source="'+a.id+'" data-p="'+(p||0)+'" data-doc="'+(d?.id||0)+'">'
  return root+'<section class="zone src"><h3>01　原视频 · 参考 2</h3><div id=screen>'+player(a,false)+'</div><h4>'+E(P(p)?.name||'待选商品')+' · '+duration(a.info.实测时长||a.sec)+'</h4><small>'+E(a.info.账号?'@'+a.info.账号:a.title)+'</small><p>'+E(a.id)+'</p><div id=clipStatus></div><div id=clipView></div>'+btn('重新选择视频','go(2)')+'</section>'+
  '<section class="zone refs"><div class=refGroups><div><h3>02　商品参考图</h3><div id=primary></div></div><div><h3>03　额外参考素材</h3><div id=strip></div></div></div><small id=binding></small></section>'+
- '<section class="zone compose"><div class=zoneTitle><h3>04　视频拆解与复刻指令</h3>'+tag(state)+'</div><button class=inspect onclick="openDirection()">分镜分析与审核 ↗</button><div id=creation>'+content+'</div></section>'+
+ '<section class="zone compose"><div class=zoneTitle><h3>04　视频拆解与复刻指令</h3>'+tag(state)+'</div><div class=voiceSummary><button class=inspect onclick="openDirection()">分镜分析与审核 ↗</button>'+(d?'<button id=voiceRetry onclick="retrySpeech(this)" title="分析原片语音并生成新的分镜版本，保留历史稿">重新识别口播</button>':'')+'</div><div id=creation>'+content+'</div></section>'+
  '<section class="zone movie"><h3>05　AI 视频生成</h3><select aria-label="生成渠道" style="width:100%;margin-bottom:8px" onchange="jmSelect(this.value)"><option value="sym">Symphony · JSON</option><option value="web">即梦网页版 · 新对话</option><option value="jm">即梦 CLI · 画布</option></select><div id=output style="overflow-y:auto"></div></section></div>'
 }
 function scope(){let el=$('.bench');return el&&{v:el.dataset.source,p:+el.dataset.p,doc:+el.dataset.doc}}
@@ -187,7 +187,7 @@ function paintOutput(){
   status=taskRing(text,step,['准备','上传','生成','回传'])
  }else if(loading){
   const z=st.resources[s.v],stage=task.state==='生成中'?2:z==='转码中'?1:0
-  status=taskRing(stage===2?'正在生成参考指令':String(z||'等待接收原片'),stage,['获取原片','校验视频','生成指令'])
+  status=taskRing(stage===2?task.note||'分析音轨与分镜，生成新指令':V(s.v)?.media?'已接收原片，等待分析':String(z||'等待接收原片'),stage,['获取原片','校验视频','生成指令'])
  }
  const action=busy?'<button class=goVideo disabled>正在提交…</button>':r?.file?'<video controls src="/data/'+E(r.file)+'"></video>':r?.ready?btn('确认消耗 '+E(r.cost)+' 并生成','resolveCost('+id+',true)')+btn('取消','resolveCost('+id+',false)'):!s.doc?'<p>指令保存后可准备生成。</p>':editable?'<button class=goVideo '+(syncing||!studioPrefs.values||syncError||creditLimit()===null?'disabled':'')+' onclick="prepare('+id+')">生成 '+String.fromCharCode(65+segment)+' 段 · '+E(studioPrefs.cost||'请刷新报价')+'</button>':''
  const login=/\[SYM_(AUTH|CHALLENGE)\]|登录|验证或检查积分/.test(syncError+' '+(r?.status||''))?btn('手动登录 Symphony（打开 Chrome）','loginSymphony()'):''
@@ -239,6 +239,63 @@ async function loginSymphony(){
 }
 async function resolveCost(doc,i,ok){await req('confirm',{doc,i,ok});await syncOutput()}
 
+// Source evidence is separate from dialogue written into an editable shot.
+function sourceVoice(r){
+ const speech=r.语音识别,d=r.导演
+ if(speech?.状态==='已转写')return d?.口播==='按镜日语'?'原片已转写 · 日语口播':'原片已转写 · 口播待核实'
+ if(['待核实','转写失败'].includes(speech?.状态))return speech.状态==='待核实'?'原片口播待核实':'原片转写失败'
+ if(speech?.状态)return speech.状态
+ if(r.元数据?.audio===false||r.音频==='无音轨')return '无音轨'
+ if(d?.口播==='全片静音'||d?.口播==='按镜日语')return d.口播
+ return '旧稿 · 原片口播未核实'
+}
+async function retrySpeech(button){
+ const s=scope()
+ if(!s?.doc||button.disabled)return
+ if(draftDirty)return msg('请先保存编辑，再重新识别口播')
+ button.disabled=true
+ try{
+  // The old draft may carry different references from the current product.
+  const [original,current]=await Promise.all([req('materials',s),req('materials',{v:s.v,p:s.p})])
+  if(!button.isConnected||scope()?.doc!==s.doc)return
+  if(draftDirty)return msg('请先保存编辑，再重新识别口播')
+  const identity=state=>JSON.stringify(state.items.map(item=>[item.role,item.file,item.video]))
+  if(identity(original)!==identity(current)||viewReport?.一致===false){
+   const marker=identity(current)+'|'+current.rev
+   if(button.dataset.confirm!==marker){
+    button.dataset.confirm=marker
+    button.textContent='按当前素材重识别'
+    msg('当前商品资料或素材与旧稿不同。再次点击将用当前素材生成新稿，旧稿保留。')
+    return
+   }
+  }
+  return await replicate(s.v,s.p)
+ }finally{if(button.isConnected)button.disabled=false}
+}
+function voiceEvidence(r){
+ const info=r.语音识别
+ const line=value=>'<p>'+E(value)+'</p>'
+ const title='<b>'+E(sourceVoice(r))+'</b>'
+ const dialogue=parts().map(part=>[...part.matchAll(/^口播：(.*)$/gm)].map(m=>m[1].trim()))
+ const mappings=new Map()
+ for(const x of r.话术对应||[]){
+  // A saved or unsaved edit can invalidate an original cue-to-shot pairing.
+  if(!x.日语||dialogue[String(x.段).charCodeAt(0)-65]?.[x.镜-1]!==x.日语)continue
+  mappings.set(x.起点+'-'+x.终点,x.段+' 段 · 第 '+x.镜+' 镜　'+x.日语)
+ }
+ const transcript=(info?.片段||[]).map(x=>{
+  const mapped=mappings.get(x.起点+'-'+x.终点)
+  return '<p class=voiceCue><time>'+E(x.起点)+'–'+E(x.终点)+' 秒</time><span>'+E(x.文本)+(mapped?'<small>改写至 '+E(mapped)+'</small>':'')+'</span></p>'
+ }).join('')
+ const old=!info&&Array.isArray(r.转写)?r.转写.filter(Array.isArray).map(([t,text])=>line(t+' 秒起 · '+text)).join(''):''
+ const details=info?[info.来源,info.说明].filter(Boolean).map(line).join(''):line(r.音频||'此版本没有保存原片转写。')
+ const retry=!info&&sourceVoice(r).includes('未核实')?line('此旧稿没有已核实的口播记录。关闭此窗口后点击「重新识别口播」，即可按原片生成新版本。'):''
+ const voiced=dialogue.map((lines,i)=>{
+  const words=lines.filter(x=>x&&x!=='无')
+  return line(String.fromCharCode(65+i)+' 段 · '+(words.join('　')||'本段未编写台词'))
+ }).join('')
+ return '<section>'+title+details+retry+transcript+old+'</section><section><b>当前分镜台词'+(draftDirty?' · 未保存':'')+'</b>'+voiced+'</section>'
+}
 let viewReport=null
 async function readDirection(s,el){
  try{
@@ -251,12 +308,15 @@ async function readDirection(s,el){
   })
   paintOutput()
   const bar=$('.seg')
+  const inspect=el.querySelector('.inspect')
+  const label=sourceVoice(r)
+  const d=r.导演
+  const concept=d?.构想?.split('｜')[0]
+  inspect.textContent=[label,r.一致===false?'素材已变化':concept,'查看依据 ↗'].filter(Boolean).join(' · ')
+  inspect.title=[d?.构想,label,r.语音识别?.说明||d?.依据].filter(Boolean).join('\n')
   if(!bar||!r.版本)return
   const modes=Object.entries(r.版本).map(([mode,id],i)=>'<button class="'+(s.doc===id?'chosen':'')+'" onclick="switchMode('+id+')">'+(mode==='技术草稿'?'视频直用':E(mode))+'</button>').join('')
   bar.insertAdjacentHTML('afterbegin','<span>'+modes+'</span>')
-  const d=r.导演
-  if(d)el.querySelector('.inspect').title=d.构想+'\n'+d.依据
-  el.querySelector('.inspect').textContent=d?d.构想.split('｜')[0]+' · '+d.口播+(r.一致?'':' · 素材已变化')+' · 查看依据 ↗':'分镜分析与审核 · '+(r.来源==='技术检测'?'视频直用 · 未做语义分析':r.来源)+(r.一致?'':' · 素材已变化')+' ↗'
  }catch(e){if(el===$('.bench'))el.querySelector('.inspect').textContent='分析未载入 · '+e.message}
 }
 function switchMode(id){
@@ -280,11 +340,11 @@ function directionTab(i){
  const shots=r.镜头.map(s=>'<section><b>'+E(s.编号)+' · '+s.起点+'–'+s.终点+' 秒</b>'+Object.entries(s).filter(([k])=>!['起点','终点','编号'].includes(k)).map(([k,v])=>p(k+'　'+v)).join('')+'</section>').join('')
  const issues=(r.待确认||[]).map(x=>'待确认 · '+x)
  const meta=r.元数据||{}
- const views=[p([meta.width+'×'+meta.height,meta.ratio,(meta.fps||'未知')+' fps'].join(' · '))+p(r.时长+' 秒 · '+r.镜头.length+(r.来源==='技术检测'?' 个候选区间':' 个镜头'))+p(r.结构)+p('自动候选切点（秒）　'+(r.切点.join(' / ')||'未检出'))+shots,p(r.外观)+p(r.商品)+issues.map(p).join(''),p(r.人物环境),p(r.音频)+p(r.声音设计||'声音待复核')+(r.转写||[]).map(([t,line])=>p(t+' 秒起 · '+line)).join('')+r.镜头.map(s=>p(s.起点+'–'+s.终点+' 秒　'+(s.声音||'未确认')+' · '+(s.日语||'待确认'))).join(''),'',p(r.一致?'打开版本时已核对文件与商品资料':'素材或商品信息已变化，请重新生成')+r.素材.map(p).join(''),p(r.评分?.[r.模式]?.说明||'未评分')+p(draftDirty?'审核针对已保存版本，当前编辑尚未审核。':'已保存版本的审核结果')+[...r.审核[r.模式],...issues,...r.修改记录.map(x=>'调整 · '+x)].map(p).join('')]
+ const views=[p([meta.width+'×'+meta.height,meta.ratio,(meta.fps||'未知')+' fps'].join(' · '))+p(r.时长+' 秒 · '+r.镜头.length+(r.来源==='技术检测'?' 个候选区间':' 个镜头'))+p(r.结构)+p('自动候选切点（秒）　'+(r.切点.join(' / ')||'未检出'))+shots,p(r.外观)+p(r.商品)+issues.map(p).join(''),p(r.人物环境),voiceEvidence(r),'',p(r.一致?'打开版本时已核对文件与商品资料':'素材或商品信息已变化，请重新生成')+r.素材.map(p).join(''),p(r.评分?.[r.模式]?.说明||'未评分')+p(draftDirty?'审核针对已保存版本，当前编辑尚未审核。':'已保存版本的审核结果')+[...r.审核[r.模式],...issues,...r.修改记录.map(x=>'调整 · '+x)].map(p).join('')]
  if(r.导演){
   const d=r.导演
-  views[0]='<section><b>导演构想 · '+E(d.版本)+'</b>'+p(d.构想)+(d.重拍||[]).map((x,n)=>p(String.fromCharCode(65+n)+' 段 · '+x)).join('')+p(d.角色)+p(d.口播+' · '+d.依据)+p('分析来源 · '+r.来源+(r.来源==='技术检测'?'，动作语义未核实':''))+'</section>'+views[0]
-  views[3]=p(d.口播+' · '+d.依据)+views[3]
+  views[0]='<section><b>导演构想 · '+E(d.版本)+'</b>'+p(d.构想)+(d.重拍||[]).map((x,n)=>p(String.fromCharCode(65+n)+' 段 · '+x)).join('')+p(d.角色)+p(sourceVoice(r)+' · '+(r.语音识别?.说明||d.依据))+p('分析来源 · '+r.来源+(r.来源==='技术检测'?'，动作语义未核实':''))+'</section>'+views[0]
+  views[3]+='<section><b>已保存的声音设计</b>'+p(r.声音设计||d.依据)+r.镜头.filter(s=>s.声音||s.日语).map(s=>p(s.起点+'–'+s.终点+' 秒　'+(s.声音||'')+' · '+(s.日语||'待确认'))).join('')+'</section>'
  }
  $('.auditView').innerHTML=views[i];$('.auditView').scrollTop=0
 }
@@ -400,9 +460,12 @@ async function syncJSON(){
  try{
   const {prompt}=await req('symphonyJSON',payload)
   if(symSeq!==id||!preview.isConnected)return
-  preview.value=JSON.stringify(JSON.parse(prompt),null,2)
+  const submitted=JSON.parse(prompt)
+  const count=submitted.分镜.filter(shot=>shot.口播&&shot.口播!=='无').length
+  const voice=submitted.参数.音频===false?'已关闭音频':count?'日语口播 '+count+' 镜':'本段未编写台词'
+  preview.value=JSON.stringify(submitted,null,2)
   preview.key=key;preview.json=prompt
-  preview.nextElementSibling.textContent='Symphony · JSON　'+prompt.length+' / 3500　'+(draftDirty?'原稿待保存':'提交时附加任务编号')
+  preview.nextElementSibling.textContent='JSON · '+prompt.length+' / 3500　'+voice+' · '+(draftDirty?'原稿待保存':'提交时附加任务编号')
  }catch(e){
   if(symSeq===id){preview.value=e.message;preview.nextElementSibling.textContent='请检查原稿及模型参数'}
  }

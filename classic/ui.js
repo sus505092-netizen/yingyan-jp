@@ -93,11 +93,11 @@ function studio(){
  if(queue.length)top+='<details class=otherTasks '+(!a?'open':'')+'><summary>其他任务 · '+queue.length+'</summary>'+queue.map(x=>btn(E(P(x.p).name+' · '+x.v+' · '+x.state),"selectTask('"+x.v+"',"+x.p+")")).join('')+'</details>'
  if(!a)return top+'<p>选择视频并点击「复刻指令」，这里会显示原片、商品和生成结果。</p>'
  const failure=targetTask?.error||(!targetTask?.pending&&(task?.state==='需重试'?task.note:a.kind==='导入失败'?a.info.状态:''))
- const state=d?(task?.doc===d.id?task.state:'已保存'):failure?'需要处理':targetTask?.pending?'正在提交':a.kind==='处理中'?'正在读取原片':task?.state==='生成中'?'正在生成指令':a.media?'等待生成':'正在获取原片'
+ const state=d?(task?.doc===d.id?task.state:'已保存'):failure?'需要处理':targetTask?.pending?'正在提交':a.kind==='处理中'?'正在读取原片':task?.state==='生成中'?'分析音轨与分镜':a.media?'等待生成':'正在获取原片'
  let content=''
  if(!p)content='<h3>选择本次复刻商品</h3>'+targetTask.options.map(i=>btn(E(P(i).name),"replicate('"+v+"',"+i+")")).join('')
  else if(!d){
-  content='<p>'+E(failure||(a.media?'生成完成后将在这里显示并自动保存。':a.kind==='处理中'?'正在提取画面与音轨。':(st.resources[v]==='转码中'?'正在校验时长、提取画面和音轨':st.online?'采集素材库 · '+E(st.resources[v]||'正在查找已保存原片')+'，入库后自动分析。':'正在检查本机缓存与 Chrome 研究桥。')))+'</p>'
+  content='<p>'+E(failure||(a.media?task?.state==='生成中'?(task.note||'正在分析原片音轨与分镜，完成后自动保存新版本。'):'原片已就绪，等待分析。':a.kind==='处理中'?'正在提取画面与音轨。':(st.resources[v]==='转码中'?'正在校验时长、提取画面和音轨':st.online?'采集素材库 · '+E(st.resources[v]||'正在查找已保存原片')+'，入库后自动分析。':'正在检查本机缓存与 Chrome 研究桥。')))+'</p>'
   if(failure&&a.kind!=='导入失败')content+=btn('重新提交',"replicate('"+v+"',"+p+")")
   if(failure&&!a.media&&a.url&&!targetTask?.pending&&st.resources[v]!=='转码中')content+='<details class=manual><summary>备用方式 · 导入已授权原片</summary>'+file('选择原片','movie',p,v)+'</details>'
  }
@@ -261,7 +261,7 @@ function validate(t,p){
  if(!t.includes('参考1：')||!t.includes('参考2：'))issues.push('引用')
  if(p&&!t.includes(P(p).rule))issues.push('商品锁待核验')
  if(/必ず痩せ|絶対|100%|治る|即効|保证瘦/.test(t))issues.push('功效风险')
- return Array.from(t).length+' / 3500　'+(issues.join('、')||(b.every(m=>m[1].trim()==='无')?'无口播':'日语口播 '+b.filter(m=>m[1].trim()!=='无').length+' 镜')+' · 格式通过，内容待复核')
+ return Array.from(t).length+' / 3500　'+(issues.join('、')||(b.every(m=>m[1].trim()==='无')?'本段未编写台词':'日语口播 '+b.filter(m=>m[1].trim()!=='无').length+' 镜')+' · 格式通过，内容待复核')
 }
 async function regenerate(v,p){
  if(draftDirty)return msg('请先保存编辑，再生成新构想')

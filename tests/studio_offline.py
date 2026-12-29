@@ -1,13 +1,33 @@
-"""Replay the local UI against a disposable backup. Blocks remote navigation and paid endpoints."""
+"""Replay against a disposable backup, blocking remote navigation and paid endpoints.
+
+Legacy untranscribed draft: studio_offline.py DATA ID --voice-engine DIR
+Requires the local speech binaries and models plus saved audio-enabled studio settings.
+"""
 from pathlib import Path
-import os, sys, tempfile, subprocess, sqlite3, shutil, threading
+import argparse, os, sys, tempfile, subprocess, sqlite3, shutil, threading
 from contextlib import closing
 HERE=Path(__file__).resolve().parent
 src=HERE.parent/'classic'
 pkg=Path(os.environ['LOCALAPPDATA'])/'Programs/YingyanJP3/resources/app'
-data=Path(sys.argv[1]).resolve()
-ids=[str(int(d)) for d in sys.argv[2:]]
-if len(ids)<2:raise ValueError('Supply a cached short draft and a two-part draft')
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('data',type=Path)
+parser.add_argument('ids',type=int,nargs='+')
+parser.add_argument('--voice-engine',type=Path)
+parser.add_argument('--app',type=Path,help='Use source and runtime from an extracted package')
+options=parser.parse_args()
+if options.app:
+    pkg=src=options.app.resolve()
+data=options.data.resolve()
+ids=list(map(str,options.ids))
+engine=options.voice_engine.resolve() if options.voice_engine else None
+runner=HERE/('voice_ui.cjs' if engine else 'studio_offline.cjs')
+allowed=('ffmpeg ','ffprobe ',subprocess.list2cmdline([str(pkg/'node.exe'),str(runner)])+' ')
+if engine:
+    if len(ids)!=1:parser.error('Supply one untranscribed draft ID')
+    for name in ('whisper-cli.exe','vad-speech-segments.exe'):
+        if not (engine/name).is_file():parser.error(f'Missing {name}')
+        allowed+=(subprocess.list2cmdline([str(engine/name)])+' ',)
+elif len(ids)<2:parser.error('Supply a cached short draft and a two-part draft')
 sys.path.insert(0,str(src))
 os.environ['PATH']=str(pkg/'runtime')+';'+os.environ['PATH']
 with tempfile.TemporaryDirectory(prefix='studio-offline-') as tmp:
@@ -26,9 +46,12 @@ with tempfile.TemporaryDirectory(prefix='studio-offline-') as tmp:
         if f.is_file() and not f.is_symlink() and f.suffix.lower() in ('.mp4','.jpg','.png','.webp','.jpeg'):shutil.copyfile(f,dest/f.name)
     def guard(event,args):
         if event=='socket.connect' and args[1][0]!='127.0.0.1':raise RuntimeError('offline')
-        if event=='subprocess.Popen' and not (str(args[1]).startswith(('ffmpeg ','ffprobe ')) or 'studio_offline.cjs' in str(args[1])):raise RuntimeError('unexpected child')
+        if event=='subprocess.Popen' and not str(args[1]).startswith(allowed):raise RuntimeError('unexpected child')
     sys.addaudithook(guard)
     import app,server,work,clips,creation
+    if engine:
+        import speech
+        speech.ENGINE=engine
     creation.init()
     assert Path.cwd().resolve()==root
     class Probe(server.H):
@@ -40,7 +63,7 @@ with tempfile.TemporaryDirectory(prefix='studio-offline-') as tmp:
     os.environ['JP_PORT']=str(http.server_port)
     threading.Thread(target=http.serve_forever,daemon=True).start()
     try:
-        subprocess.run([pkg/'node.exe',HERE/'studio_offline.cjs',str(pkg),*ids],check=True,cwd=HERE,timeout=90)
+        subprocess.run([pkg/'node.exe',runner,str(pkg),*ids],check=True,cwd=HERE,timeout=260 if engine else 90)
     finally:
         http.shutdown(); http.server_close()
         creation.stop.set();creation.workers.shutdown()

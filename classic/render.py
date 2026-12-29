@@ -115,6 +115,60 @@ def finish(file,tail,values,prompt):
  import shutil
  shutil.copy2(file,raw/file.name)
  os.replace(out,file)
+def _fit_narration(text):
+ # Work in 0.1ms ticks, matching the rendered timeline. Move only output
+ # boundaries. The shot, spoken words and all reference timecodes stay paired.
+ spans=re.split(r'(?=^\d+(?:\.\d+)?–\d+(?:\.\d+)?秒$)',text,flags=re.M)
+ shots=spans[1:]
+ lines=[re.search(r'^口播：(.+)$',part,re.M)[1].strip() for part in shots]
+ if all(line=='无' for line in lines):
+  if not re.search('全片静音|待确认|待核实|未转写|待转写',text):
+   text=re.sub('^【声音设计】.*$', '【声音设计】无口播，仅保留分镜指定的环境声与动作声。',text,flags=re.M)
+  return text
+ # Respect a manually edited voice in a formerly unvoiced draft.
+ spans[0]=re.sub(r'^【声音设计】.*(?:全片静音|无口播|不配旁白|无旁白|不加人声|无人声).*$',
+                 '【声音设计】按分镜自然讲述日语台词，保留动作声和环境底声。',spans[0],flags=re.M)
+ for i,line in enumerate(lines):
+  if line!='无':
+   shots[i]=re.sub(r'^声音：(?:无台词|无口播|不加人声|静音|仅保留轻微环境声).*$',
+                   '声音：日语台词贴合动作，保留环境底声。',shots[i],flags=re.M)
+ ends=[round(float(part.split('秒',1)[0].split('–')[1])*10000) for part in shots]
+ widths=[b-a for a,b in zip([0]+ends,ends)]
+ def minimum(line,width):
+  if line=='无':return min(width,1500)
+  return 5500 if len(line)<=5 else 1250*len(line)
+ needs=[minimum(line,width) for line,width in zip(lines,widths)]
+ if all(need<=width for need,width in zip(needs,widths)):
+  return spans[0]+''.join(shots)
+ # A terminal full stop is not a spoken character. Drop it only on the
+ # submission copy, and only if all available slack has already been used.
+ remaining=sum(needs)
+ for i in sorted(range(len(lines)),key=lambda i:-needs[i]):
+  if remaining<=ends[-1]:break
+  if lines[i].endswith('。') and len(lines[i])>5:
+   shorter=lines[i][:-1]
+   need=minimum(shorter,widths[i])
+   remaining-=needs[i]-need
+   needs[i]=need
+   shots[i]=re.sub(r'^口播：.*$',lambda m:'口播：'+shorter,shots[i],flags=re.M)
+ if remaining>ends[-1]:
+  raise ValueError('所选时长无法自然说完本段日语口播，请加长视频或精简台词后重试。')
+ # During reflow allow for subtraction rounding in downstream float readers,
+ # without rejecting a script which fits exactly.
+ if remaining+len(lines)<=ends[-1]:
+  needs=[need+int(line!='无') for need,line in zip(needs,lines)]
+  remaining=sum(needs)
+ def stamp(t):
+  return f'{t/10000:.4f}'.rstrip('0').rstrip('.')
+ start=0
+ for i,(end,need) in enumerate(zip(ends,needs)):
+  remaining-=need
+  # Stay as close as possible to this cut while reserving later lines.
+  stop=min(max(end,start+need),ends[-1]-remaining)
+  shots[i]=stamp(start)+'–'+stamp(stop)+'秒'+shots[i].split('秒',1)[1]
+  start=stop
+ return spans[0]+''.join(shots)
+
 def direct_timeline(text,v):
  # Source offsets belong to the uploaded clip. Only the output clock scales.
  sec=v['seconds']
@@ -140,17 +194,7 @@ def direct_timeline(text,v):
   text=re.sub(r'^口播：.*$','口播：无',text,flags=re.M)
   text=re.sub(r'^声音：.*$','声音：静音',text,flags=re.M)
  else:
-  # A shortened beat must not force a voice actor to rush the original line.
-  spans=re.split(r'(?=^\d+(?:\.\d+)?–\d+(?:\.\d+)?秒$)',text,flags=re.M)
-  for n,part in enumerate(spans[1:],1):
-   a,b=map(float,part.split('秒',1)[0].split('–'))
-   line=re.search(r'^口播：(.+)$',part,re.M)[1]
-   if line!='无' and (b-a<.55 or len(line)>max(5,(b-a)*8)):
-    part=re.sub('^口播：.*$','口播：无',part,flags=re.M)
-    spans[n]=re.sub('^声音：.*$','声音：仅保留轻微环境声。',part,flags=re.M)
-  text=''.join(spans)
-  if not re.search('^口播：(?!无$)',text,re.M) and '全片静音' not in text:
-   text=re.sub('^【声音设计】.*$', '【声音设计】无口播，仅保留分镜指定的环境声与动作声。',text,flags=re.M)
+  text=_fit_narration(text)
  return text
 def adapt(text,v):
  if '【导演构想】' in text:return direct_timeline(text,v)

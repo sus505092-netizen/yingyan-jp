@@ -11,6 +11,7 @@ import subprocess
 from PIL import Image, ImageChops, ImageStat
 import clips
 import materials
+import narration
 
 
 def _mean(im):
@@ -188,25 +189,34 @@ def describe(file, meta, plan, prod, items, previous):
     accents = [_accent(window, group, plan, features, index) for window, group in zip(plan['分段'], beats)]
     silent = not meta.get('audio') or (peak is not None and peak <= -70)
     reviewed = plan['来源'] != '技术检测'
+    speech = plan.get('语音识别', {})
+    voiced = False
     if silent:
         reason = '没有音轨' if not meta.get('audio') else f'音轨峰值 {peak:g} dB，按静音处理'
-        if reviewed:
-            plan.update(允许口播=False, 声音设计='全片静音。')
-            for shot in plan['镜头']:
-                shot.update(日语='无', 拟音='静音')
-    elif not reviewed:
-        reason = '有音轨，未核实讲解内容。仅在可见接触时设计拟音'
-    elif plan.get('允许口播') is True and any(s['日语'] != '无' for s in plan['镜头']):
+        plan.update(允许口播=False, 声音设计='全片静音。')
+        for shot in plan['镜头']:
+            shot.update(日语='无', 拟音='静音')
+    elif reviewed and plan.get('允许口播') is True and any(s['日语'] != '无' for s in plan['镜头']):
         reason = '逐镜资料支持讲解，短句落在对应动作上'
+        voiced = True
     else:
-        reason = '逐镜资料未给出可使用的日语讲解，保留非人声细节'
-    voiced = reviewed and not silent and plan.get('允许口播') is True and any(s['日语'] != '无' for s in plan['镜头'])
-    if reviewed and not voiced and not silent:
-        plan['允许口播'] = False
-        if not re.search('无口播|无人声|无旁白|不.{0,2}人声|静音', plan['声音设计']):
-            plan['声音设计'] = '仅保留同步动作与环境声，不加人声。'
+        groups = beats if not reviewed else [
+            [s for s in plan['镜头'] if a <= s['起点'] < b] for _, a, b in plan['分段']]
+        matches = narration.assign(plan, groups, prod)
+        plan['话术对应'] = matches
+        voiced = bool(matches)
+        if voiced:
+            reason = f"根据{speech['来源']}的原声时间轴改写 {len(matches)} 句日语，未沿用竞品价格和功效承诺。"
+            plan['声音设计'] = narration.SOUND
+        else:
+            reason = speech.get('说明') or '逐镜资料未给出可使用的日语讲解，请核对原声。'
+            if speech.get('片段'):
+                reason += ' 尚未确认可用的商品说明，未自动编造台词。'
+            plan['声音设计'] = '仅保留同步动作与环境声。'
+    plan['允许口播'] = voiced
+    uncertain = speech.get('状态') in ('待核实', '转写失败', '已转写') or (not reviewed and not speech)
     return dict(版本='节奏导演 1', 构想=_concept(index, features), 索引=index,
-                口播='全片静音' if silent else '按镜日语' if voiced else '无口播',
+                口播='全片静音' if silent else '按镜日语' if voiced else '口播待核实' if uncertain else '无口播',
                 依据=reason, 取样频率=round(rate, 3), 音轨峰值=peak, 节奏=beats,
                 角色=_roles(items), 细节=features, 拍法=_handling(features), 重拍=accents)
 
@@ -279,12 +289,13 @@ def reference_parts(plan, prod, items):
     for i, (offset, a, b) in enumerate(plan['分段']):
         beats = d['节奏'][i]
         silent = d['口播'] == '全片静音'
+        spoken = any(beat.get('日语','无') != '无' for beat in beats) and not silent
         lines = [f"{prod['name']}｜日本 TikTok Shop · 影像脚本 {chr(65+i)}段",
                  f"【任务】9:16手机实拍，取原片{a:.4f}–{b:.4f}s。按参考2的姿态、机位与节奏重演。下列节拍不强制切镜，原片未出现的动作不添加。",
                  '【导演构想】'+d['构想']+(d['重拍'][i] if d.get('重拍') else ''),
                  '【商品结构】'+(prod.get('rule') or '以参考1为准。')+'只演示商品资料支持的用法，冲突处保留构图并停止操作。',
                  '【人物与环境】'+d['角色']+'原片无人则不加人。',
-                 '【声音设计】'+('全片静音。' if silent else '不配旁白或对白。仅给可见接触配轻拟音，间隙留环境底声，不复用原声。')]
+                 '【声音设计】'+('全片静音。' if silent else narration.SOUND if spoken else '仅给可见接触配轻拟音，间隙留环境底声，不复用原声。')]
         if i:
             lines.append('承接上一段末帧中的动作、光线和人物位置。')
         strongest = max(beats, key=lambda beat:beat.get('均差', 0))
@@ -304,7 +315,8 @@ def reference_parts(plan, prod, items):
             lines.extend([f'{l-a:.4f}–{h-a:.4f}秒',
                           f'镜头：参考2片内{l-offset:.4f}–{h-offset:.4f}s，{framing}。',
                           '表现：'+_beat_action(d, beat, k, len(beats), first, last),
-                          '口播：无', '环境：'+_environment(beat, k), '声音：'+sound,
+                          '口播：'+('无' if silent else beat.get('日语','无')), '环境：'+_environment(beat, k),
+                          '声音：'+('日语旁白贴合动作，保留环境底声。' if spoken and beat.get('日语','无')!='无' else sound),
                           '要求：'+note(d, k, len(beats), first, last, beat is strongest)])
         parts.append(materials.bind('\n'.join(lines), items).replace('【任务】', '【任务目标】'))
     return parts
