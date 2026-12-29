@@ -17,6 +17,19 @@
 
 文本编码器只在构建时为公开的商品类目短语生成特征向量。打包图像编码器、特征向量、CPU 运行库及授权文本，不打包开发机的商品图库。开发时可单独用 product_model.py 构建到新的临时目录，用解包版验证离线推理。本地图库以一级文件夹名表示品类，默认读取 D:\产品图，可设置 JP_PRODUCT_LIBRARY 指向其他目录。
 
+### 离线语音依赖
+
+将下列文件放入 .p1-local/voice-305/，保留原始字节。[voice_model.py](voice_model.py) 校验每个文件的 SHA-256，从压缩包中只取指定的两个可执行文件和四个 DLL。模型、程序及许可文本打包到 resources/app/voice。音频、测试稿、缓存和日志都不能作为构建输入。
+
+| 来源 | 本机文件名 |
+| --- | --- |
+| [whisper.cpp v1.8.2 Windows x64](https://github.com/ggml-org/whisper.cpp/releases/download/v1.8.2/whisper-bin-x64.zip) | whisper.zip |
+| [Whisper small 多语言量化权重](https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin) | ggml-small-q5_1.bin |
+| [Silero VAD 6.2.0](https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin) | vad.bin |
+| [Whisper 许可](https://raw.githubusercontent.com/openai/whisper/main/LICENSE) | whisper-LICENSE |
+| [whisper.cpp 许可](https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.8.2/LICENSE) | whisper.cpp-LICENSE |
+| [Silero VAD 许可](https://raw.githubusercontent.com/snakers4/silero-vad/master/LICENSE) | silero-vad-LICENSE |
+
 ### 构建与复核
 
 ~~~powershell
@@ -25,7 +38,7 @@
 
 可用 --base 指定含 YingyanJP.exe 的干净 3.0.2 发布目录，用 --nsis 指定 makensis.exe。不要将用户资料目录作为输入。构建期间请保持 classic 目录不变。
 
-每次构建使用独立的 .p1-local/classic-3.0.4-* 目录。仅选用带 verified.json 的目录下的 release/Codex工作台.exe。校验记录包括安装包摘要、字节数、文件数及逐项源码摘要。审核发布前应核对摘要及来源，勿上传整个构建目录。
+每次构建使用独立的 .p1-local/classic-3.0.5-* 目录。仅选用带 verified.json 的目录下的 release/Codex工作台.exe。校验记录包括安装包摘要、字节数、文件数及逐项源码摘要。审核发布前应核对摘要及来源，勿上传整个构建目录。
 
 - 只打包 package.py 的 SOURCES 清单中的仓库文件，运行依赖和预置数据必须通过固定摘要检查。新增源文件需同步清单。
 - 先检查七类预置商品、空业务表、扩展配对占位符及脚本语法，再由 NSIS 按明细构建。依赖升级时需重新审核来源和清单。

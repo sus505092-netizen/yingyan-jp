@@ -12,6 +12,8 @@ $env:Path = "$app\runtime;$env:Path"
 & $py -B -X utf8 tests/product_intake.py
 & $py -B -X utf8 tests/product_form.py
 & $py -B -X utf8 tests/director_unit.py
+& $py -B -X utf8 tests/speech_unit.py
+& $py -B -X utf8 tests/render_voice.py
 & $py -B -X utf8 tests/model_cache.py
 & "$app\node.exe" tests/model_dom.cjs $app
 ~~~
@@ -23,6 +25,13 @@ $env:Path = "$app\runtime;$env:Path"
 ~~~powershell
 & $py -B -X utf8 tests/director_replay.py $backup $short $long
 & $py -B -X utf8 tests/studio_offline.py $backup $short $long
+~~~
+
+验证历史口播时，令 `$pkg` 指向经过校验的解包版 resources/app，`$doc` 为三段都有商品讲解、未转写的历史稿件编号。使用授权的隔离副本，需已保存开启音频的生成参数。回放比较编辑、保存、预览及启动浏览器之前的任务内容，拦截真实提交。
+
+~~~powershell
+& "$pkg\runtime\python.exe" -B -X utf8 tests/voice_replay.py $backup $doc "$pkg\voice" --app $pkg
+& "$pkg\runtime\python.exe" -B -X utf8 tests/studio_offline.py $backup $doc --voice-engine "$pkg\voice" --app $pkg
 ~~~
 
 `tests/screenshots.py` 仅接受经过校验的干净预置包。生成截图后逐张复核，再补录 `tools/images.sha256`。保留旧版本已审核的摘要，发布检查覆盖整个提交历史。离线回归无法证明登录态、实时模型、报价或视频生成成功。付费提交、发布、生产写入须另行获得允许。

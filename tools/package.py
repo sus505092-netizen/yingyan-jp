@@ -15,7 +15,7 @@ import sys
 TOOLS = Path(__file__).resolve().parent
 ROOT = TOOLS.parent
 APP = 'resources/app/'
-VERSION = '3.0.4'
+VERSION = '3.0.5'
 INSTALLER = 'release/Codex工作台.exe'
 # Source is always taken from this checkout. Never copy app code from an installation.
 SOURCES = """
@@ -24,7 +24,7 @@ SOURCES = """
     flow.js index.html jimeng_catalog.json jimeng_web.cjs jimeng.py materials.py models.py
     package.json parameters.cjs posters.py product_intake.py product_match.py
     product_classifier.py product_form.js product_form.css render.py results.cjs search.py server.py
-    services.py style.css sym_access.cjs sym_input.cjs sym_json.py symphony.cjs terms.py
+    services.py speech.py narration.py style.css sym_access.cjs sym_input.cjs sym_json.py symphony.cjs terms.py
     ui.js work.py workspace.js bridge/download.js bridge/manifest.json bridge/worker.js
 """.split()
 BINARIES = """
@@ -159,7 +159,8 @@ def main():
     # Prepare model assets in a separate interpreter so native DLLs are released
     # before packaging. Only the verified encoders and generated data enter the stage.
     run(ROOT, sys.executable, '-I', '-B', '-X', 'utf8', TOOLS / 'product_model.py', app / 'vision')
-    for path in (app / 'vision').rglob('*'):
+    run(ROOT, sys.executable, '-I', '-B', '-X', 'utf8', TOOLS / 'voice_model.py', app / 'voice')
+    for path in [*(app / 'vision').rglob('*'), *(app / 'voice').rglob('*')]:
         if path.is_file():
             files[path.relative_to(stage).as_posix()] = sha(path)
     check(app)

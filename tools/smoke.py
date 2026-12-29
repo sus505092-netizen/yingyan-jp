@@ -23,6 +23,10 @@ def check(pkg, home):
     sys.path.insert(0, str(pkg))
     sys.addaudithook(guard)
     import app, server, work, services, assets, creation, posters, directing, director, render
+    import speech, narration
+    for name in ('whisper-cli.exe', 'vad-speech-segments.exe', 'ggml-small-q5_1.bin', 'vad.bin'):
+        if not (speech.ENGINE / name).is_file():
+            raise ValueError('Missing voice component: ' + name)
     if app.ROOT != pkg or Path.cwd().resolve() != home:
         raise ValueError('Wrong source or profile')
     services.init()
