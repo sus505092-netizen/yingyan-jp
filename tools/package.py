@@ -132,13 +132,45 @@ def verify(lab, exe, files):
     run(lab, app / 'runtime/python.exe', '-I', '-B', '-X', 'utf8', TOOLS / 'smoke.py', app)
 
 
+def stage_desktop(lab, target):
+    """Recheck one local build, then test its new installation before the switch."""
+    lab, target = lab.resolve(), target.resolve()
+    if lab.parent != (ROOT / '.p1-local').resolve() or not lab.name.startswith(f'classic-{VERSION}-'):
+        raise ValueError('Expected a local build of the current version')
+    receipt = json.loads((lab / 'verified.json').read_text('utf-8'))
+    exe = lab / INSTALLER
+    if (receipt['version'] != VERSION or receipt['smoke'] != 'passed'
+            or receipt['file'] != INSTALLER or receipt['dependencies_sha256'] != DEPS_SHA
+            or receipt['bytes'] != exe.stat().st_size or receipt['sha256'] != sha(exe).hex()
+            or receipt['sources'] != {name: sha(ROOT / 'classic' / name).hex() for name in SOURCES}):
+        raise ValueError('Installer or source does not match this verified build')
+    stage = lab / 'YingyanJP'
+    files = {p.relative_to(stage).as_posix(): sha(p) for p in stage.rglob('*') if p.is_file()}
+    if (len(files) != receipt['verified_files'] or manifest(files) != receipt['files_sha256']
+            or any(files[APP + name].hex() != receipt['sources'][name] for name in SOURCES)):
+        raise ValueError('Staged files do not match this verified build')
+    target.mkdir()
+    copy = target / 'installer.exe'
+    shutil.copyfile(exe, copy)
+    if sha(copy).hex() != receipt['sha256']:
+        raise ValueError('Installer copy failed')
+    verify(target, copy, files)
+    (target / 'verified.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=2), 'utf-8')
+
+
 def main():
     local = Path(os.environ['LOCALAPPDATA'])
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base', type=Path, default=local / 'Programs/YingyanJP3',
                         help='Clean distribution root containing YingyanJP.exe')
     parser.add_argument('--nsis', type=Path, help='Path to makensis.exe')
+    parser.add_argument('--desktop-stage', type=Path, help='New staging directory for update-desktop.ps1')
+    parser.add_argument('--verified-build', type=Path, help='Use an existing verified build for staging')
     args = parser.parse_args()
+    if args.verified_build:
+        if not args.desktop_stage:
+            parser.error('--verified-build requires --desktop-stage')
+        return stage_desktop(args.verified_build, args.desktop_stage)
     nsis = args.nsis or next(local.glob('electron-builder/Cache/nsis-3*/*/makensis.exe'), None)
     if not nsis or not nsis.is_file():
         parser.error('Cannot find NSIS 3. Specify --nsis.')
@@ -178,6 +210,8 @@ def main():
                    sources={name: files[APP + name].hex() for name in SOURCES})
     (lab / 'verified.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=2), 'utf-8')
     print('Verified', exe.relative_to(ROOT), receipt['sha256'], flush=True)
+    if args.desktop_stage:
+        stage_desktop(lab, args.desktop_stage)
 
 
 if __name__ == '__main__':

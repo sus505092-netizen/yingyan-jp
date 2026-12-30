@@ -15,6 +15,7 @@ $env:Path = "$app\runtime;$env:Path"
 & $py -B -X utf8 tests/speech_unit.py
 & $py -B -X utf8 tests/render_voice.py
 & $py -B -X utf8 tests/model_cache.py
+& $py -B -X utf8 tests/desktop_update.py
 & "$app\node.exe" tests/model_dom.cjs $app
 ~~~
 
@@ -40,8 +41,9 @@ $env:Path = "$app\runtime;$env:Path"
 
 1. 从 main 检查本地改动，只暂存该修复涉及的文件。运行相应测试，记录未验证的外部条件。
 2. 每个独立修复单独提交并建立带说明的 Git 标签。不要移动已发布的标签。版本发布时更新日志、软件版本和构建脚本。同步最新界面图。
-3. 检查即将公开的差异、历史、截图及配对占位符。禁止上传个人业务资料、原片、成品、会话、运行时或任何密钥。
-4. 用已授权 Git 身份执行下列命令，目标为公开仓库 [yingyan-jp](https://github.com/sus505092-netizen/yingyan-jp)。脚本推送指定标签和 main，并比对远端对象。最后一个标签必须指向当前提交。
+3. 在交付机按[桌面更新说明](tools/README.md#桌面交付)执行 `./tools/update-desktop.ps1`。如本次已经打包验收，传入 `-VerifiedBuild` 指定同一构建目录。检查正式安装、固定启动入口和固定安装包，记录备份位置。
+4. 检查即将公开的差异、历史、截图及配对占位符。禁止上传个人业务资料、原片、成品、会话、运行时或任何密钥。
+5. 用已授权 Git 身份执行下列命令，目标为公开仓库 [yingyan-jp](https://github.com/sus505092-netizen/yingyan-jp)。脚本推送指定标签和 main，并比对远端对象。最后一个标签必须指向当前提交。
 
 ~~~powershell
 $tag = 'fix/short-description-v2'

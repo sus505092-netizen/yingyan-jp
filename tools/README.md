@@ -30,7 +30,25 @@
 | [whisper.cpp 许可](https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.8.2/LICENSE) | whisper.cpp-LICENSE |
 | [Silero VAD 许可](https://raw.githubusercontent.com/snakers4/silero-vad/master/LICENSE) | silero-vad-LICENSE |
 
-### 构建与复核
+### 桌面交付
+
+交付机已有标准安装时，每次制作或更新完成后使用 PowerShell 7 执行以下命令。它会构建、校验、在隔离目录启动后端测试，然后替换已安装的程序和桌面文件。
+
+~~~powershell
+./tools/update-desktop.ps1
+~~~
+
+已完成打包和验收时，用 `-VerifiedBuild` 指定本次 `.p1-local/classic-版本号-随机串` 目录，复用原包。脚本核对当前源码、构建记录、安装包和全部解包文件。测试命令为 `& $py -B -X utf8 tests/desktop_update.py`，运行时需要能找到 `pwsh.exe`。
+
+将 `$env:JP_TEST_INSTALLER` 设为已验证安装包的完整路径，可额外测试连续两次使用固定桌面名称的情形。测试只操作临时副本。
+
+桌面固定保留「Codex工作台（启动）」和「Codex工作台（安装包）」。同步更新开始菜单和当前用户的卸载版本。仅归档与本次安装包摘要一致的同版本旧命名文件。工作台仍在使用、检测到便携版、安装位置不符、降级或同名文件冲突时停止替换，正常退出或解决冲突后重试。
+
+旧程序、原快捷方式和安装登记记录保存在 `%LOCALAPPDATA%\YingyanJP3\UpgradeBackups\desktop-*`。切换过程中发生错误会尝试恢复。保留备份以便回退，用户资料目录 `Profile` 独立于程序，不参与替换。
+
+### 仅构建与复核
+
+测试环境可使用下列命令单独构建，不更新桌面。
 
 ~~~powershell
 & "$env:LOCALAPPDATA\Programs\YingyanJP3\resources\app\runtime\python.exe" -B -X utf8 tools/package.py
